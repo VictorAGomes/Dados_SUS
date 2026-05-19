@@ -28,7 +28,7 @@ export default function App() {
   const {
     query, suggestions, municipio, populacao,
     loading, loadingPop, error,
-    handleQueryChange, selectMunicipio, clear,
+    handleQueryChange, selectMunicipio, clear, closeSuggestions,
   } = useMunicipio();
 
   const prev = usePrevalencia(populacao?.populacao);
@@ -61,6 +61,7 @@ export default function App() {
               onChange={handleQueryChange}
               onSelect={selectMunicipio}
               onClear={clear}
+              onCloseSuggestions={closeSuggestions}
             />
           </div>
           <a

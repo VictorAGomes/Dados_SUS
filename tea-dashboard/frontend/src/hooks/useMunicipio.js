@@ -56,6 +56,8 @@ export function useMunicipio() {
     setError(null);
   }, []);
 
+  const closeSuggestions = useCallback(() => setSuggestions([]), []);
+
   return {
     query,
     suggestions,
@@ -67,5 +69,6 @@ export function useMunicipio() {
     handleQueryChange,
     selectMunicipio,
     clear,
+    closeSuggestions,
   };
 }
