@@ -1,0 +1,82 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-navy-900 text-slate-100 font-sans;
+    font-family: "Inter", sans-serif;
+  }
+
+  .font-data {
+    font-family: "JetBrains Mono", monospace;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-navy-800 border border-slate-700/50 rounded-xl p-5;
+  }
+
+  .card-sm {
+    @apply bg-navy-700 border border-slate-700/40 rounded-lg p-4;
+  }
+
+  .badge-real {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap
+           bg-emerald-900/50 text-emerald-400 border border-emerald-700/50;
+  }
+
+  .badge-estimativa {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap
+           bg-amber-900/50 text-amber-400 border border-amber-700/50;
+  }
+
+  .badge-calculado {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap
+           bg-blue-900/50 text-blue-400 border border-blue-700/50;
+  }
+
+  .btn-primary {
+    @apply bg-teal-500 hover:bg-teal-600 text-white font-semibold px-5 py-2.5
+           rounded-lg transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply bg-navy-700 hover:bg-navy-600 border border-slate-600 text-slate-200
+           font-medium px-4 py-2 rounded-lg transition-colors duration-150;
+  }
+
+  .input-field {
+    @apply w-full bg-navy-700 border border-slate-600 rounded-lg px-4 py-3
+           text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2
+           focus:ring-teal-500 focus:border-transparent transition-all duration-150;
+  }
+
+  .section-title {
+    @apply text-lg font-semibold text-slate-200 flex items-center gap-2;
+  }
+
+  .disclaimer-box {
+    @apply bg-amber-950/40 border border-amber-800/50 rounded-lg p-3
+           text-amber-300/90 text-xs leading-relaxed;
+  }
+
+  .alerta-box {
+    @apply bg-red-950/40 border border-red-800/50 rounded-lg p-3
+           text-red-300/90 text-xs leading-relaxed;
+  }
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { @apply bg-slate-600 rounded-full; }
+::-webkit-scrollbar-thumb:hover { @apply bg-slate-500; }
+
+/* Recharts customization */
+.recharts-tooltip-wrapper .recharts-default-tooltip {
+  background: #0d1526 !important;
+  border: 1px solid #334155 !important;
+  border-radius: 8px !important;
+}
