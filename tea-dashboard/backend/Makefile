@@ -1,16 +1,18 @@
-PYTHON := .venv/bin/python
-PIP    := .venv/bin/pip
+# pysus 0.13.0 requer Python <3.12.
+# Setup: conda create -n tea-dashboard python=3.11 -y
+#         conda run -n tea-dashboard pip install pysus==0.13.0 pandas psycopg2-binary python-dotenv
+
+CONDA_BASE := $(shell conda info --base 2>/dev/null || echo /opt/homebrew/Caskroom/miniconda/base)
+PYTHON     := $(CONDA_BASE)/envs/tea-dashboard/bin/python
 
 # ── setup ──────────────────────────────────────────────────────────────────
 
-.venv:
-	python3 -m venv .venv
-	$(PIP) install --upgrade pip -q
-	$(PIP) install pandas pysus psycopg2-binary python-dotenv -q
+install:
+	conda create -n tea-dashboard python=3.11 -y
+	$(CONDA_BASE)/envs/tea-dashboard/bin/pip install \
+	    "pysus==0.13.0" pandas psycopg2-binary python-dotenv -q
 
-install: .venv
-
-# ── coleta de dados (requer PostgreSQL rodando) ────────────────────────────
+# ── coleta de dados (requer PostgreSQL em localhost:5432) ──────────────────
 # Uso:  make sia UF=RN ANO=2023
 # Uso:  make sih UF=SP ANO=2023
 # Uso:  make cnes UF=SP
@@ -20,19 +22,18 @@ UF  ?= SP
 ANO ?= 2023
 CSV ?= dados/siops_302_2022.csv
 
-sia: .venv
+sia:
 	$(PYTHON) scripts/coletar_sia.py --uf $(UF) --ano $(ANO)
 
-sih: .venv
+sih:
 	$(PYTHON) scripts/coletar_sih.py --uf $(UF) --ano $(ANO)
 
-cnes: .venv
+cnes:
 	$(PYTHON) scripts/coletar_cnes.py --uf $(UF)
 
-siops: .venv
+siops:
 	$(PYTHON) scripts/coletar_siops.py --csv $(CSV)
 
-# Coleta tudo para uma UF
 all-uf: sia sih cnes
 
 .PHONY: install sia sih cnes siops all-uf
