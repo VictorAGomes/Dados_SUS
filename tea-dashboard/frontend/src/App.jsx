@@ -11,6 +11,7 @@ import { ChartFaixaEtaria } from "./components/Prevalencia/ChartFaixaEtaria.jsx"
 import { ChartSexo } from "./components/Prevalencia/ChartSexo.jsx";
 import { ChartCobertura } from "./components/Prevalencia/ChartCobertura.jsx";
 import { ChartTendencia } from "./components/Prevalencia/ChartTendencia.jsx";
+import { ChartTaxaFaixa } from "./components/Prevalencia/ChartTaxaFaixa.jsx";
 import { ParametrosPanel } from "./components/Custos/ParametrosPanel.jsx";
 import { ChartComposicao } from "./components/Custos/ChartComposicao.jsx";
 import { ChartCenarios } from "./components/Custos/ChartCenarios.jsx";
@@ -172,6 +173,7 @@ export default function App() {
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                   <ChartFaixaEtaria porFaixa={prev.porFaixa} />
                   <ChartSexo teaMasculino={prev.teaMasculino} teaFeminino={prev.teaFeminino} />
+                  <ChartTaxaFaixa porFaixa={prev.porFaixa} />
                   <ChartCobertura
                     teaTotal={prev.teaTotal}
                     coberturaSus={prev.coberturaSus}
