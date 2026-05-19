@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Brain, BarChart3, AlertTriangle, ExternalLink, Info } from "lucide-react";
+import { Brain, BarChart3, AlertTriangle, ExternalLink, Info, TrendingUp } from "lucide-react";
 
 import { useMunicipio } from "./hooks/useMunicipio.js";
 import { usePrevalencia } from "./hooks/usePrevalencia.js";
 import { useCustos } from "./hooks/useCustos.js";
+import { useImpacto } from "./hooks/useImpacto.js";
 
 import { MunicipioSearch } from "./components/Search/MunicipioSearch.jsx";
 import { KPICards } from "./components/Prevalencia/KPICards.jsx";
@@ -19,10 +20,12 @@ import { ChartComparativo } from "./components/Custos/ChartComparativo.jsx";
 import { TabelaDetalhada } from "./components/Custos/TabelaDetalhada.jsx";
 import { LoadingState } from "./components/shared/LoadingState.jsx";
 import { PeriodoSelector, PERIODOS } from "./components/shared/PeriodoSelector.jsx";
+import { ImpactoTab } from "./components/Impacto/ImpactoTab.jsx";
 
 const TABS = [
   { id: "prevalencia", label: "Prevalência", icon: Brain },
   { id: "custos", label: "Custos", icon: BarChart3 },
+  { id: "impacto", label: "Impacto", icon: TrendingUp },
 ];
 
 export default function App() {
@@ -40,6 +43,11 @@ export default function App() {
     prev?.teaTotal,
     populacao?.populacao,
   );
+  const { data: impacto, loading: loadingImpacto, error: errorImpacto } = useImpacto({
+    municipio,
+    periodo,
+    ativo: activeTab === "impacto",
+  });
 
   const hasData = municipio && populacao && prev;
 
@@ -194,6 +202,18 @@ export default function App() {
                   <ChartTendencia tendencia={prev.tendencia} />
                 </div>
               </div>
+            )}
+
+            {/* Tab: Impacto no Sistema */}
+            {activeTab === "impacto" && (
+              <ImpactoTab
+                data={impacto}
+                loading={loadingImpacto}
+                error={errorImpacto}
+                municipio={municipio}
+                populacao={populacao}
+                periodo={periodo}
+              />
             )}
 
             {/* Tab: Custos */}
