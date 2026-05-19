@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from app.database.connection import init_db
-from app.routers import municipios, prevalencia, custos
+from app.routers import municipios, prevalencia, custos, impacto
 
 
 @asynccontextmanager
@@ -30,6 +30,7 @@ app.add_middleware(
 app.include_router(municipios.router, prefix="/api/municipios", tags=["Municípios"])
 app.include_router(prevalencia.router, prefix="/api/prevalencia", tags=["Prevalência"])
 app.include_router(custos.router, prefix="/api/custos", tags=["Custos"])
+app.include_router(impacto.router, prefix="/api/impacto", tags=["Impacto no Sistema"])
 
 
 @app.get("/health")

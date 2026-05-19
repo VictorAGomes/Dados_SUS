@@ -32,4 +32,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(params),
     }),
+
+  impacto: (codigoIbge, uf, anoInicio, anoFim) =>
+    request(`/impacto/${codigoIbge}?uf=${uf}&ano_inicio=${anoInicio}&ano_fim=${anoFim}`),
+
+  comparativoEstadual: (codigoIbge, uf, ano, populacao) =>
+    request(`/impacto/${codigoIbge}/comparativo-estadual?uf=${uf}&ano=${ano}&populacao_municipio=${populacao}`),
 };
