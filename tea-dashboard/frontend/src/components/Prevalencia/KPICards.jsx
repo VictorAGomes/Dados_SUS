@@ -1,4 +1,4 @@
-import { Users, UserCheck, Activity, Eye, EyeOff } from "lucide-react";
+import { Users, Activity, UserCheck, Eye } from "lucide-react";
 import { DataBadge } from "../shared/DataBadge.jsx";
 import { fmtNum, fmtPct } from "../../utils/formatters.js";
 
@@ -8,7 +8,6 @@ function KPICard({ icon: Icon, label, value, sub, badge, color = "teal" }) {
     purple: "text-purple-400",
     blue: "text-blue-400",
     amber: "text-amber-400",
-    red: "text-red-400",
   };
 
   return (
@@ -32,7 +31,7 @@ export function KPICards({ municipio, populacao, prev }) {
   if (!prev) return null;
 
   return (
-    <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <KPICard
         icon={Users}
         label="População total"
@@ -53,25 +52,17 @@ export function KPICards({ municipio, populacao, prev }) {
         icon={UserCheck}
         label="Masculino / Feminino"
         value={`${fmtNum(prev.teaMasculino)} / ${fmtNum(prev.teaFeminino)}`}
-        sub="Razão 1,4:1 (nacional)"
+        sub="Razão M:F nacional"
         color="blue"
-        badge={<DataBadge tipo="estimativa" fonte="Razão nacional M:F" />}
+        badge={<DataBadge tipo="estimativa" fonte="Razão nacional 1,4:1" />}
       />
       <KPICard
         icon={Eye}
-        label="Atendidos no SUS"
+        label="Estimativa SUS (38%)"
         value={fmtNum(prev.coberturaSus)}
-        sub="≈38% dos casos estimados"
+        sub="Cobertura estimada nacional"
         color="amber"
-        badge={<DataBadge tipo="estimativa" fonte="SIA-SUS 2021" />}
-      />
-      <KPICard
-        icon={EyeOff}
-        label="Sem diagnóstico"
-        value={fmtNum(prev.semDiagnostico)}
-        sub="Subdiagnóstico estimado"
-        color="red"
-        badge={<DataBadge tipo="estimativa" fonte="Estimativa metodológica" />}
+        badge={<DataBadge tipo="estimativa" fonte="SIA-SUS 2021 (nacional)" />}
       />
     </div>
   );

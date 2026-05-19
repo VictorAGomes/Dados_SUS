@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Brain, BarChart3, AlertTriangle, ExternalLink } from "lucide-react";
+import { Brain, BarChart3, AlertTriangle, ExternalLink, Info } from "lucide-react";
 
 import { useMunicipio } from "./hooks/useMunicipio.js";
 import { usePrevalencia } from "./hooks/usePrevalencia.js";
@@ -18,6 +18,7 @@ import { ChartCenarios } from "./components/Custos/ChartCenarios.jsx";
 import { ChartComparativo } from "./components/Custos/ChartComparativo.jsx";
 import { TabelaDetalhada } from "./components/Custos/TabelaDetalhada.jsx";
 import { LoadingState } from "./components/shared/LoadingState.jsx";
+import { PeriodoSelector, PERIODOS } from "./components/shared/PeriodoSelector.jsx";
 
 const TABS = [
   { id: "prevalencia", label: "Prevalência", icon: Brain },
@@ -26,6 +27,8 @@ const TABS = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState("prevalencia");
+  const [periodo, setPeriodo] = useState(PERIODOS[1]); // padrão: Últimos 3 anos
+
   const {
     query, suggestions, municipio, populacao,
     loading, loadingPop, error,
@@ -42,6 +45,25 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-navy-900">
+      {/* Faixa de aviso metodológico global */}
+      <div className="bg-amber-950/60 border-b border-amber-800/40 px-4 py-2 text-center">
+        <p className="text-amber-300/80 text-[11px] flex items-center justify-center gap-1.5 flex-wrap">
+          <Info size={11} className="flex-shrink-0" />
+          <strong>Ferramenta de dimensionamento:</strong> exibe{" "}
+          <strong>estimativas estatísticas</strong> baseadas no Censo 2022 — não contagens reais de diagnósticos.
+          Para dados reais, consulte o{" "}
+          <a
+            href="https://datasus.saude.gov.br/acesso-a-informacao/producao-ambulatorial-sia-sus/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-amber-200"
+          >
+            DATASUS/TABNET
+          </a>
+          {" "}(SIA-SUS, CID F84).
+        </p>
+      </div>
+
       {/* Header */}
       <header className="border-b border-slate-800 bg-navy-800/80 backdrop-blur-sm sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
@@ -51,7 +73,7 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-base font-bold text-slate-100 leading-tight">TEA Dashboard</h1>
-              <p className="text-[10px] text-slate-500 leading-tight">Dados por município · SUS</p>
+              <p className="text-[10px] text-slate-500 leading-tight">Estimativas por município · SUS</p>
             </div>
           </div>
           <div className="flex-1 max-w-lg">
@@ -102,62 +124,52 @@ export default function App() {
                 prevalência TEA e gastos municipais com autismo.
               </p>
             </div>
-            <div className="disclaimer-box max-w-xl text-center">
-              <AlertTriangle size={12} className="inline mr-1" />
-              Esta plataforma exibe <strong>estimativas estatísticas</strong>, não contagens
-              individuais de diagnósticos. Para dados reais de atendimentos, consulte o{" "}
-              <a
-                href="https://datasus.saude.gov.br"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline hover:text-amber-200"
-              >
-                DATASUS/TABNET
-              </a>{" "}
-              (SIA-SUS, CID F84).
-            </div>
           </div>
         )}
 
         {/* Dashboard */}
         {hasData && (
           <>
-            {/* Município header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-2xl font-bold text-slate-100">
-                  {municipio.nome}
-                  <span className="text-slate-500 text-lg font-normal ml-2">— {municipio.uf}</span>
-                </h2>
-                <p className="text-slate-500 text-sm font-mono">IBGE {municipio.codigoIbge}</p>
+            {/* Município header + controles */}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-bold text-slate-100">
+                    {municipio.nome}
+                    <span className="text-slate-500 text-lg font-normal ml-2">— {municipio.uf}</span>
+                  </h2>
+                  <p className="text-slate-500 text-sm font-mono">IBGE {municipio.codigoIbge}</p>
+                </div>
+                {/* Tabs */}
+                <div className="flex gap-1 bg-navy-800 p-1 rounded-xl border border-slate-700">
+                  {TABS.map(({ id, label, icon: Icon }) => (
+                    <button
+                      key={id}
+                      onClick={() => setActiveTab(id)}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        activeTab === id
+                          ? "bg-teal-500 text-white"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      <Icon size={14} />
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              {/* Tabs */}
-              <div className="flex gap-1 bg-navy-800 p-1 rounded-xl border border-slate-700">
-                {TABS.map(({ id, label, icon: Icon }) => (
-                  <button
-                    key={id}
-                    onClick={() => setActiveTab(id)}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                      activeTab === id
-                        ? "bg-teal-500 text-white"
-                        : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <Icon size={14} />
-                    {label}
-                  </button>
-                ))}
-              </div>
+
+              {/* Seletor de período */}
+              <PeriodoSelector periodoId={periodo.id} onChange={setPeriodo} />
             </div>
 
-            {/* Disclaimer */}
+            {/* Aviso tab-específico */}
             <div className="disclaimer-box flex items-start gap-2">
               <AlertTriangle size={13} className="flex-shrink-0 mt-0.5" />
               <span>
                 <strong>Atenção:</strong> Estimativas calculadas aplicando taxas do{" "}
-                <strong>Censo Demográfico 2022</strong> (IBGE, maio/2025) à população municipal.
-                Não representam contagem real. Dados reais de atendimentos devem ser consultados no
-                DATASUS/TABNET (SIA-SUS, filtro CID F84).{" "}
+                <strong>Censo Demográfico 2022</strong> (IBGE) à população municipal.
+                Não representam contagem real.{" "}
                 {activeTab === "custos" && (
                   <>
                     O valor SIGTAP <strong>não representa o custo real</strong> — apenas o repasse federal.
