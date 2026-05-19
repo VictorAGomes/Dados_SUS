@@ -1,7 +1,17 @@
 """
 Coleta estabelecimentos CNES via PySUS.
 
-Foca em CAPS (tipo 70) e CER/Clínicas de Especialidade (tipo 36).
+Tipos relevantes para TEA:
+  70 = CAPS
+  71 = CAPSi  (mais relevante)
+  72 = CAPS AD
+  36 = Clínica/Centro de Especialidade
+  15 = CER
+  01 = APAE
+
+ATENÇÃO: CNES usa código de município com 6 dígitos.
+         IBGE usa 7 dígitos (com dígito verificador).
+         Sempre truncar para 6 dígitos antes de comparar.
 
 Uso:
     python scripts/coletar_cnes.py --uf RN
@@ -23,6 +33,15 @@ DB_URL = os.getenv("DATABASE_URL", "postgresql://tea:tea_secret@localhost:5432/t
 CACHE_DIR = Path("data/cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
+TIPOS_TEA = {
+    "70": "CAPS",
+    "71": "CAPSi",
+    "72": "CAPS AD",
+    "36": "Clínica/Especialidade",
+    "15": "CER",
+    "01": "APAE",
+}
+
 
 def coletar_cnes(uf: str):
     log.info(f"Iniciando coleta CNES · UF={uf}")
@@ -42,27 +61,49 @@ def coletar_cnes(uf: str):
             return
         df.to_parquet(cache_path)
 
-    # Tipo 70 = CAPS/CAPSi, Tipo 36 = Clínica/Centro Especialidade
-    df_caps = df[df["TP_UNID"].astype(str) == "70"]
-    df_cer = df[df["TP_UNID"].astype(str) == "36"]
+    # Normaliza TP_UNID com zero à esquerda (ex: "1" → "01")
+    df["TP_UNID"] = df["TP_UNID"].astype(str).str.zfill(2)
+    # Normaliza CODUFMUN para 6 dígitos (CNES já usa 6, mas garante strip)
+    df["CODUFMUN"] = df["CODUFMUN"].astype(str).str.strip()
 
     conn = psycopg2.connect(DB_URL)
     cur = conn.cursor()
 
-    for cod_mun in df["CODUFMUN"].unique():
-        cod = str(int(cod_mun)).zfill(6)
-        mun_caps = df_caps[df_caps["CODUFMUN"] == cod_mun]
-        mun_cer = df_cer[df_cer["CODUFMUN"] == cod_mun]
+    municipios = df["CODUFMUN"].unique()
+    log.info(f"Municípios encontrados: {len(municipios)}")
 
-        capsi = len(mun_caps[mun_caps["NOMEFANT"].str.contains("CAPSI|CAPSi|capsi", na=False)])
+    for cod_mun in municipios:
+        cod = str(cod_mun).zfill(6)
+        df_mun = df[df["CODUFMUN"] == cod_mun]
+        df_rel = df_mun[df_mun["TP_UNID"].isin(TIPOS_TEA.keys())]
+
+        contagens = {}
+        for tipo, desc in TIPOS_TEA.items():
+            n = int((df_mun["TP_UNID"] == tipo).sum())
+            if n > 0:
+                contagens[desc] = n
+
+        estabelecimentos = []
+        for _, row in df_rel.iterrows():
+            estabelecimentos.append({
+                "nome": str(row.get("NOMEFANT", row.get("RAZAOSOC", ""))).strip() or None,
+                "tipo_codigo": str(row.get("TP_UNID", "")).zfill(2),
+                "tipo_descricao": TIPOS_TEA.get(str(row.get("TP_UNID", "")).zfill(2), "Outro"),
+                "logradouro": str(row.get("LOGRADOURO", "")).strip() or None,
+                "bairro": str(row.get("BAIRRO", "")).strip() or None,
+                "cep": str(row.get("COD_CEP", "")).strip() or None,
+                "cnes": str(row.get("CNES", "")).strip() or None,
+            })
 
         data = {
-            "capsi": capsi,
-            "caps": len(mun_caps),
-            "cers": len(mun_cer),
-            "clinicas_especializadas": len(mun_cer),
+            "estabelecimentos": estabelecimentos,
+            "contagens": contagens,
+            "total": len(estabelecimentos),
+            "sem_dados": len(estabelecimentos) == 0,
         }
-        cache_key = f"cnes:{cod}*"  # prefixo de 6 dígitos
+
+        # cache_key usa 6 dígitos (sem dígito verificador do IBGE)
+        cache_key = f"cnes:{cod}"
         cur.execute("""
             INSERT INTO datasus_cache (cache_key, data, expires_at)
             VALUES (%s, %s, NOW() + INTERVAL '30 days')
@@ -73,7 +114,7 @@ def coletar_cnes(uf: str):
     conn.commit()
     cur.close()
     conn.close()
-    log.info("CNES processado.")
+    log.info(f"CNES processado · {len(municipios)} municípios · UF={uf}")
 
 
 if __name__ == "__main__":

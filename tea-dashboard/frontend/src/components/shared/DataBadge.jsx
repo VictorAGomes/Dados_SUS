@@ -15,6 +15,11 @@ export function DataBadge({ tipo, fonte }) {
       dot: "bg-blue-400",
       label: "Calculado",
     },
+    projecao: {
+      cls: "inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-orange-500/10 text-orange-400 border border-orange-500/20",
+      dot: "bg-orange-400",
+      label: "Projeção",
+    },
   };
 
   const cfg = configs[tipo] || configs.estimativa;
