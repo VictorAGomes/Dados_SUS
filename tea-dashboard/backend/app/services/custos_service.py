@@ -54,7 +54,7 @@ def calcular_custos(
     tea_sus = round(tea_total * cobertura)
     n1 = round(tea_sus * p1)
     n2 = round(tea_sus * p2)
-    n3 = tea_sus - n1 - n2
+    n3 = max(0, tea_sus - n1 - n2)  # nunca negativo se p1+p2 > 1
 
     tabela = CUSTO_ANUAL[ref]
 
@@ -83,10 +83,12 @@ def calcular_custos(
         + n3 * CUSTO_MEDICAMENTOS["suporte_3"]
     )
 
-    # Judicialização
+    # Judicialização: os casos judicializados são um SUBCONJUNTO de tea_sus que já
+    # foi contado em `ambulatorial` à tarifa de referência. O custo da via judicial
+    # é o DELTA entre a tarifa judicial e a tarifa de referência (evita dupla contagem).
     casos_jud = round(tea_sus * taxa_jud)
-    custo_jud_unit = CUSTO_ANUAL["JUDICIALIZADO"]["suporte_2"]
-    judicializacao = casos_jud * custo_jud_unit
+    delta_jud_unit = max(0, CUSTO_ANUAL["JUDICIALIZADO"]["suporte_2"] - tabela["suporte_2"])
+    judicializacao = casos_jud * delta_jud_unit
 
     total = ambulatorial + internacoes + estrutural + medicamentos + judicializacao
 
@@ -109,7 +111,9 @@ def calcular_custos(
     for cenario_ref in ["SIGTAP", "MERCADO", "JUDICIALIZADO"]:
         t = CUSTO_ANUAL[cenario_ref]
         amb = n1 * t["suporte_1"] + n2 * t["suporte_2"] + n3 * t["suporte_3"]
-        jud_c = round(tea_sus * taxa_jud) * CUSTO_ANUAL["JUDICIALIZADO"]["suporte_2"]
+        # delta judicial sobre a tarifa do próprio cenário (0 quando o cenário já é o judicial)
+        delta_c = max(0, CUSTO_ANUAL["JUDICIALIZADO"]["suporte_2"] - t["suporte_2"])
+        jud_c = casos_jud * delta_c
         tot = amb + internacoes + estrutural + medicamentos + jud_c
         cenarios[cenario_ref] = {
             "total": tot,
