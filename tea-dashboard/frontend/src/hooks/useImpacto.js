@@ -17,7 +17,7 @@ export function useImpacto({ municipio, periodo, ativo }) {
     setError(null);
     setData(null);
 
-    api.impacto(municipio.codigoIbge, municipio.uf, periodo.anoInicio, periodo.anoFim)
+    api.impacto(municipio.codigoIbge, municipio.uf, periodo.anoInicio, periodo.anoFim, abortRef.current.signal)
       .then((d) => { setData(d); setLoading(false); })
       .catch((e) => {
         if (e.name !== "AbortError") {

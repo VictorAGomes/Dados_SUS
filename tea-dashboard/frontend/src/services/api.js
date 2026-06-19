@@ -33,9 +33,9 @@ export const api = {
       body: JSON.stringify(params),
     }),
 
-  impacto: (codigoIbge, uf, anoInicio, anoFim) =>
-    request(`/impacto/${codigoIbge}?uf=${uf}&ano_inicio=${anoInicio}&ano_fim=${anoFim}`),
+  impacto: (codigoIbge, uf, anoInicio, anoFim, signal) =>
+    request(`/impacto/${codigoIbge}?uf=${uf}&ano_inicio=${anoInicio}&ano_fim=${anoFim}`, { signal }),
 
-  comparativoEstadual: (codigoIbge, uf, ano, populacao) =>
-    request(`/impacto/${codigoIbge}/comparativo-estadual?uf=${uf}&ano=${ano}&populacao_municipio=${populacao}`),
+  comparativoEstadual: (codigoIbge, uf, ano, populacao, signal) =>
+    request(`/impacto/${codigoIbge}/comparativo-estadual?uf=${uf}&ano=${ano}&populacao_municipio=${populacao}`, { signal }),
 };
