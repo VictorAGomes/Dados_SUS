@@ -25,7 +25,9 @@ import psycopg2
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(__name__)
 
-DB_URL = os.getenv("DATABASE_URL", "postgresql://tea:tea_secret@localhost:5432/tea_dashboard")
+DB_URL = os.getenv("DATABASE_URL")
+if not DB_URL:
+    raise SystemExit("DATABASE_URL não definida. Exporte a variável antes de rodar (sem credencial padrão por segurança).")
 CACHE_DIR = Path(os.getenv("CACHE_DIR", "data/cache"))
 
 _PS_RENAME = {
@@ -136,11 +138,13 @@ def build_impacto_entry(df_mun: pd.DataFrame, anos: list, tea_total: int, codigo
                     .astype(float)
                 )
                 pacientes_reais = int(atend_por_cns.index.nunique())
-                com_regular = int((atend_por_cns >= MIN_ATEND_REGULAR).sum())
-                com_intensivo = int((atend_por_cns >= MIN_ATEND_INTENSIVO).sum())
+                # limiares são ANUAIS; atend_por_cns é a soma do período → normaliza por ano
+                atend_anual_cns = atend_por_cns / max(1, len(anos))
+                com_regular = int((atend_anual_cns >= MIN_ATEND_REGULAR).sum())
+                com_intensivo = int((atend_anual_cns >= MIN_ATEND_INTENSIVO).sum())
 
         if not tem_cns or pacientes_reais == 0:
-            pacientes_reais = max(1, round(total_atend / MEDIA_ATEND_PACIENTE_ANO))
+            pacientes_reais = max(1, round(total_atend / (MEDIA_ATEND_PACIENTE_ANO * max(1, len(anos)))))
             com_regular = round(pacientes_reais * 0.40)
             com_intensivo = round(pacientes_reais * 0.15)
 

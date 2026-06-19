@@ -32,7 +32,7 @@ async def atendimentos(
     uf: str = Query(...),
     db: AsyncSession = Depends(get_db),
 ):
-    data = await get_atendimentos_sia(db, codigo_ibge, uf, ano)
+    data = await get_atendimentos_sia(db, codigo_ibge, uf, ano, ano)
     return {
         "codigo_ibge": codigo_ibge,
         "ano": ano,
@@ -48,7 +48,7 @@ async def internacoes(
     uf: str = Query(...),
     db: AsyncSession = Depends(get_db),
 ):
-    data = await get_internacoes_sih(db, codigo_ibge, uf, ano)
+    data = await get_internacoes_sih(db, codigo_ibge, uf, ano, ano)
     return {
         "codigo_ibge": codigo_ibge,
         "ano": ano,
