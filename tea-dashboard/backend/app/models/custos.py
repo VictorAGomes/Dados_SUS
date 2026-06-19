@@ -1,17 +1,17 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional, Literal
 
 
 class ParametrosCusto(BaseModel):
-    cobertura_sus: float = 0.38
-    nivel_suporte_1: float = 0.60
-    nivel_suporte_2: float = 0.30
-    nivel_suporte_3: float = 0.10
+    cobertura_sus: float = Field(0.38, ge=0, le=1)
+    nivel_suporte_1: float = Field(0.60, ge=0, le=1)
+    nivel_suporte_2: float = Field(0.30, ge=0, le=1)
+    nivel_suporte_3: float = Field(0.10, ge=0, le=1)
     tem_capsi: bool = False
-    num_cers: int = 0
+    num_cers: int = Field(0, ge=0)
     tem_apae: bool = False
     referencia_custo: Literal["SIGTAP", "MERCADO", "JUDICIALIZADO"] = "SIGTAP"
-    taxa_judicializacao: float = 0.05
+    taxa_judicializacao: float = Field(0.05, ge=0, le=1)
 
 
 class BreakdownCusto(BaseModel):

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.connection import get_db
@@ -13,8 +13,8 @@ router = APIRouter()
 
 @router.post("/{codigo_ibge}/estimativa")
 async def estimativa_custos(
-    codigo_ibge: str,
     params: ParametrosCusto,
+    codigo_ibge: str = Path(..., pattern=r"^\d{7}$"),
     db: AsyncSession = Depends(get_db),
 ):
     pop_data = await buscar_populacao(codigo_ibge)
