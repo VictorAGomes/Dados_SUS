@@ -19,7 +19,9 @@ import psycopg2
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger(__name__)
 
-DB_URL = os.getenv("DATABASE_URL", "postgresql://tea:tea_secret@localhost:5432/tea_dashboard")
+DB_URL = os.getenv("DATABASE_URL")
+if not DB_URL:
+    raise SystemExit("DATABASE_URL não definida. Exporte a variável antes de rodar (sem credencial padrão por segurança).")
 
 
 def importar_siops(csv_path: str, ano: int):

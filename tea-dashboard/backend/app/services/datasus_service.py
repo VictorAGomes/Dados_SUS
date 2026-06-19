@@ -119,7 +119,7 @@ def _load_sia_sync(uf: str, year: int, municipio: str) -> dict:
         df = pd.concat(frames, ignore_index=True)
 
         # Filtrar TEA (CID F84)
-        df_tea = df[df["PA_CIDPRI"].astype(str).str.startswith("F84")]
+        df_tea = df[df["PA_CIDPRI"].astype(str).str.strip().str.upper().str.startswith("F84", na=False)]
         # CNES/SIA usam código de 6 dígitos (IBGE usa 7 com dígito verificador)
         cod_6 = str(municipio)[:6]
         df_mun = df_tea[df_tea["PA_MUNPCN"].astype(str).str.strip() == cod_6]
@@ -170,7 +170,7 @@ def _load_sih_sync(uf: str, year: int, municipio: str) -> dict:
             if col in df.columns and df[col].dtype == object:
                 df[col] = pd.to_numeric(df[col].astype(str).str.strip(), errors="coerce").fillna(0)
 
-        df_tea = df[df["DIAG_PRINC"].astype(str).str.startswith("F84")]
+        df_tea = df[df["DIAG_PRINC"].astype(str).str.strip().str.upper().str.startswith("F84", na=False)]
         cod_6 = str(municipio)[:6]
         df_mun = df_tea[df_tea["MUNIC_RES"].astype(str).str.strip() == cod_6]
 
@@ -261,7 +261,7 @@ async def get_atendimentos_sia(
     ano_inicio: int = 2022, ano_fim: int = 2023,
 ) -> dict:
     anos = list(range(ano_inicio, ano_fim + 1))
-    cache_key = f"sia:{codigo_ibge}:{ano_inicio}-{ano_fim}"
+    cache_key = f"sia:{uf}:{codigo_ibge}:{ano_inicio}-{ano_fim}"
     cached = await pg_cache_get(db, cache_key)
     if cached:
         return {**cached, "tem_dados_reais": cached.get("total_atendimentos", 0) > 0, "cache_hit": True}
@@ -273,12 +273,17 @@ async def get_atendimentos_sia(
     ])
 
     merged: dict = {"total_atendimentos": 0, "valor_pago_sigtap": 0.0, "procedimentos": []}
+    houve_erro = False
     for r in resultados:
+        if r.get("erro"):
+            houve_erro = True
         merged["total_atendimentos"] += r.get("total_atendimentos", 0)
         merged["valor_pago_sigtap"] += r.get("valor_pago_sigtap", 0.0)
     merged["anos"] = anos
 
-    await pg_cache_set(db, cache_key, merged, ttl_days=30)
+    # Não cachear falha transitória de download como "0 atendimentos" por 30 dias
+    if not (houve_erro and merged["total_atendimentos"] == 0):
+        await pg_cache_set(db, cache_key, merged, ttl_days=30)
     return {**merged, "tem_dados_reais": merged["total_atendimentos"] > 0, "cache_hit": False}
 
 
@@ -287,7 +292,7 @@ async def get_internacoes_sih(
     ano_inicio: int = 2022, ano_fim: int = 2023,
 ) -> dict:
     anos = list(range(ano_inicio, ano_fim + 1))
-    cache_key = f"sih:{codigo_ibge}:{ano_inicio}-{ano_fim}"
+    cache_key = f"sih:{uf}:{codigo_ibge}:{ano_inicio}-{ano_fim}"
     cached = await pg_cache_get(db, cache_key)
     if cached:
         return {**cached, "tem_dados_reais": cached.get("total_internacoes", 0) > 0}
@@ -299,23 +304,29 @@ async def get_internacoes_sih(
     ])
 
     merged: dict = {"total_internacoes": 0, "valor_total": 0.0, "dias_internacao": 0}
+    houve_erro = False
     for r in resultados:
+        if r.get("erro"):
+            houve_erro = True
         merged["total_internacoes"] += r.get("total_internacoes", 0)
         merged["valor_total"] += r.get("valor_total", 0.0)
         merged["dias_internacao"] += r.get("dias_internacao", 0)
     merged["anos"] = anos
 
-    await pg_cache_set(db, cache_key, merged, ttl_days=30)
+    if not (houve_erro and merged["total_internacoes"] == 0):
+        await pg_cache_set(db, cache_key, merged, ttl_days=30)
     return {**merged, "tem_dados_reais": merged["total_internacoes"] > 0}
 
 
 async def get_estrutura_cnes(db: AsyncSession, codigo_ibge: str, uf: str) -> dict:
-    cache_key = f"cnes:{codigo_ibge}"
+    cache_key = f"cnes:{uf}:{codigo_ibge}"
     cached = await pg_cache_get(db, cache_key)
     if cached:
-        return {**cached, "tem_dados_reais": True}
+        return {**cached, "tem_dados_reais": not cached.get("sem_dados", False)}
 
     loop = asyncio.get_event_loop()
     result = await loop.run_in_executor(None, partial(_load_cnes_sync, uf, codigo_ibge))
-    await pg_cache_set(db, cache_key, result, ttl_days=30)
-    return {**result, "tem_dados_reais": True}
+    # Não cachear falha de download (exceção) por 30 dias
+    if not result.get("erro"):
+        await pg_cache_set(db, cache_key, result, ttl_days=30)
+    return {**result, "tem_dados_reais": not result.get("sem_dados", False)}

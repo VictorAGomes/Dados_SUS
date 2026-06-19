@@ -19,11 +19,15 @@ export function ComparativoRegional({ municipio, populacao }) {
 
   useEffect(() => {
     if (!aberto || !municipio?.uf) return;
+    const controller = new AbortController();
     setLoading(true);
     setError(null);
-    api.comparativoEstadual(municipio.codigoIbge, municipio.uf, ano, populacao ?? 0)
+    api.comparativoEstadual(municipio.codigoIbge, municipio.uf, ano, populacao ?? 0, controller.signal)
       .then((d) => { setData(d); setLoading(false); })
-      .catch((e) => { setError(e.message); setLoading(false); });
+      .catch((e) => {
+        if (e.name !== "AbortError") { setError(e.message); setLoading(false); }
+      });
+    return () => controller.abort();
   }, [aberto, municipio?.uf, municipio?.codigoIbge, ano]);
 
   const municipioSelecionado = data?.municipios?.find((m) => m.selecionado);

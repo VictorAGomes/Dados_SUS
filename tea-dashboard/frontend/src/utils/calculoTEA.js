@@ -31,7 +31,7 @@ export function calcularPrevalencia(populacao) {
   const teaMasculino = Math.round(teaTotal * RAZAO_MASCULINO);
   const teaFeminino = teaTotal - teaMasculino;
   const coberturaSus = Math.round(teaTotal * COBERTURA_SUS);
-  const semDiagnostico = Math.round(teaTotal * COBERTURA_SUS);
+  const semDiagnostico = teaTotal - coberturaSus;
 
   const tendencia = Array.from({ length: 7 }, (_, i) => ({
     ano: 2019 + i,

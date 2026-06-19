@@ -1,7 +1,9 @@
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.connection import get_db
+
+COD_IBGE = Path(..., pattern=r"^\d{7}$", description="Código IBGE de 7 dígitos")
 from app.services.ibge_service import buscar_populacao, buscar_municipio_info
 from app.services.prevalencia_service import calcular_prevalencia
 from app.services import impacto_service
@@ -11,10 +13,10 @@ router = APIRouter()
 
 @router.get("/{codigo_ibge}")
 async def impacto_municipio(
-    codigo_ibge: str,
-    uf: str = Query(..., description="Sigla do estado (ex: RN)"),
-    ano_inicio: int = Query(2021, description="Ano inicial do período"),
-    ano_fim: int = Query(2023, description="Ano final do período"),
+    codigo_ibge: str = COD_IBGE,
+    uf: str = Query(..., pattern=r"^[A-Za-z]{2}$", description="Sigla do estado (ex: RN)"),
+    ano_inicio: int = Query(2021, ge=2008, le=2025, description="Ano inicial do período"),
+    ano_fim: int = Query(2023, ge=2008, le=2025, description="Ano final do período"),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -22,6 +24,9 @@ async def impacto_municipio(
     Fonte: SIA-SUS (grupos PA e PS), filtro CID F84.
     Dados pesados — carregamento via PySUS pode levar alguns minutos na primeira consulta.
     """
+    if ano_inicio > ano_fim:
+        raise HTTPException(400, "ano_inicio não pode ser maior que ano_fim")
+
     pop_data = await buscar_populacao(codigo_ibge)
     if not pop_data:
         raise HTTPException(404, f"Município {codigo_ibge} não encontrado")
@@ -54,10 +59,10 @@ async def impacto_municipio(
 
 @router.get("/{codigo_ibge}/comparativo-estadual")
 async def comparativo_estadual(
-    codigo_ibge: str,
-    uf: str = Query(...),
-    ano: int = Query(2023),
-    populacao_municipio: int = Query(0),
+    codigo_ibge: str = COD_IBGE,
+    uf: str = Query(..., pattern=r"^[A-Za-z]{2}$"),
+    ano: int = Query(2023, ge=2008, le=2025),
+    populacao_municipio: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
     """

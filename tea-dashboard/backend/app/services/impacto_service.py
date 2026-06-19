@@ -16,6 +16,7 @@ import pandas as pd
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.cache import pg_cache_get, pg_cache_set
+from app.services.prevalencia_service import COBERTURA_SUS
 
 PYSUS_CACHE = Path("/app/data/cache")
 PYSUS_CACHE.mkdir(parents=True, exist_ok=True)
@@ -129,7 +130,7 @@ def _load_sia_impacto_sync(uf: str, codigo_6dig: str, anos: list) -> dict:
                 df = _normalize_sia_df(_parquet_sets_to_df(ps), group)
                 if df.empty:
                     continue
-                df = df[df["PA_CIDPRI"].astype(str).str.startswith("F84", na=False)]
+                df = df[df["PA_CIDPRI"].astype(str).str.strip().str.upper().str.startswith("F84", na=False)]
                 df_mun = df[df["PA_MUNPCN"].astype(str).str.strip() == codigo_6dig]
                 if not df_mun.empty:
                     frames.append(df_mun)
@@ -158,18 +159,21 @@ def _load_sia_impacto_sync(uf: str, codigo_6dig: str, anos: list) -> dict:
             if len(cns_validos) > 0:
                 tem_cns = True
                 atend_por_cns = (
-                    df_all[cns_validos.index]
+                    df_all.loc[cns_validos.index]
                     .groupby(cns_validos)["PA_QTDAPR"]
                     .sum()
                     .fillna(0)
                     .astype(float)
                 )
                 pacientes_reais = int(atend_por_cns.index.nunique())
-                com_regular = int((atend_por_cns >= MIN_ATEND_REGULAR).sum())
-                com_intensivo = int((atend_por_cns >= MIN_ATEND_INTENSIVO).sum())
+                # atend_por_cns é a soma do PERÍODO; os limiares são ANUAIS → normaliza por ano
+                atend_anual_cns = atend_por_cns / max(1, len(anos))
+                com_regular = int((atend_anual_cns >= MIN_ATEND_REGULAR).sum())
+                com_intensivo = int((atend_anual_cns >= MIN_ATEND_INTENSIVO).sum())
 
         if not tem_cns or pacientes_reais == 0:
-            pacientes_reais = max(1, round(total_atend / MEDIA_ATEND_PACIENTE_ANO))
+            # total_atend é a soma do PERÍODO; a média é ANUAL → multiplica pelos anos
+            pacientes_reais = max(1, round(total_atend / (MEDIA_ATEND_PACIENTE_ANO * max(1, len(anos)))))
             com_regular = round(pacientes_reais * 0.40)
             com_intensivo = round(pacientes_reais * 0.15)
 
@@ -241,7 +245,7 @@ def _load_comparativo_estadual_sync(uf: str, ano: int) -> list:
                 df = _normalize_sia_df(_parquet_sets_to_df(ps), group)
                 if df.empty:
                     continue
-                df_tea = df[df["PA_CIDPRI"].astype(str).str.startswith("F84", na=False)]
+                df_tea = df[df["PA_CIDPRI"].astype(str).str.strip().str.upper().str.startswith("F84", na=False)]
                 frames.append(df_tea)
             except Exception as e:
                 logger.warning(f"Comparativo estadual grupo {group}: {e}")
@@ -326,8 +330,11 @@ async def get_impacto(
     total_atend = atend.get("total_atendimentos", 0)
 
     # ── gap de cobertura ──────────────────────────────────────────────────
-    gap_absoluto = max(0, tea_total - pacientes)
-    gap_pct = round((gap_absoluto / max(1, tea_total)) * 100, 1)
+    # `tea_total` é a prevalência da população INTEIRA; `pacientes` são apenas os
+    # atendidos no SUS. A base comparável é a população-alvo do SUS (≈38%), não o total.
+    populacao_alvo_sus = round(tea_total * COBERTURA_SUS)
+    gap_absoluto = max(0, populacao_alvo_sus - pacientes)
+    gap_pct = round((gap_absoluto / max(1, populacao_alvo_sus)) * 100, 1)
     media_pp = atend.get("media_por_paciente", MEDIA_ATEND_PACIENTE_ANO)
     atend_adicionais = gap_absoluto * max(int(media_pp), MEDIA_ATEND_PACIENTE_ANO)
 
@@ -349,6 +356,7 @@ async def get_impacto(
     result = {
         **atend,
         "tea_total_estimado": tea_total,
+        "populacao_alvo_sus": populacao_alvo_sus,
         "gap_absoluto": gap_absoluto,
         "gap_pct": gap_pct,
         "atend_adicionais_necessarios": atend_adicionais,
@@ -365,11 +373,13 @@ async def get_impacto(
         "cache_hit": False,
     }
 
-    # Shield protects the cache write even if the client disconnects mid-request
-    try:
-        await asyncio.shield(pg_cache_set(db, cache_key, result, ttl_days=30))
-    except asyncio.CancelledError:
-        pass
+    # Não cachear falha transitória de download (exceção) como resultado válido por 30 dias
+    if atend.get("motivo") != "erro":
+        # Shield protects the cache write even if the client disconnects mid-request
+        try:
+            await asyncio.shield(pg_cache_set(db, cache_key, result, ttl_days=30))
+        except asyncio.CancelledError:
+            pass
     return result
 
 

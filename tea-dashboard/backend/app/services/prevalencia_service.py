@@ -63,7 +63,8 @@ def calcular_prevalencia(populacao: int, nome: str, codigo_ibge: str) -> dict:
     tea_masculino = round(tea_total * RAZAO_MASCULINO)
     tea_feminino = tea_total - tea_masculino
     cobertura_sus = round(tea_total * COBERTURA_SUS)
-    sem_diagnostico = round(tea_total * COBERTURA_SUS)  # mesma estimativa
+    # Complemento da cobertura SUS: estimados que NÃO são atendidos no SUS
+    sem_diagnostico = tea_total - cobertura_sus
 
     taxa_geral = (tea_total / populacao * 100) if populacao > 0 else 0.0
 

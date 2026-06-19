@@ -3,12 +3,21 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy import text
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://tea:tea_secret@localhost:5432/tea_dashboard"
-).replace("postgresql://", "postgresql+asyncpg://")
+_DATABASE_URL = os.getenv("DATABASE_URL")
+if not _DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL não definida. Configure a variável de ambiente "
+        "(ex.: postgresql://USUARIO:SENHA@host:5432/tea_dashboard). "
+        "Não há credencial padrão por segurança."
+    )
+DATABASE_URL = _DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
 
-engine = create_async_engine(DATABASE_URL, echo=False)
+engine = create_async_engine(
+    DATABASE_URL,
+    echo=False,
+    pool_pre_ping=True,   # descarta conexões mortas (timeout do Postgres/PgBouncer)
+    pool_recycle=1800,
+)
 AsyncSessionLocal = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 Base = declarative_base()
 
