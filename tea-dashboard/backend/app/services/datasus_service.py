@@ -6,24 +6,117 @@ e armazenados em cache PostgreSQL com TTL de 30 dias para evitar downloads repet
 """
 import asyncio
 import logging
-from typing import Optional
+import re
+import types
 from functools import partial
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.cache import pg_cache_get, pg_cache_set
 
 logger = logging.getLogger(__name__)
 
+PYSUS_CACHE = Path("/app/data/cache")
+PYSUS_CACHE.mkdir(parents=True, exist_ok=True)
+
+# PS (RAAS Psicossocial) uses different column names from PA (BPA)
+_PS_RENAME = {
+    "CIDPRI": "PA_CIDPRI",
+    "MUNPAC": "PA_MUNPCN",
+    "CNS_PAC": "PA_CNS_PAC",
+}
+
+
+def _patch_sia_format(sia_db):
+    """Fix pysus 0.13.0 bug: format() crashes on files with non-contiguous digits (e.g. BIMG2305_1)."""
+    from pysus.ftp.databases.sia import zfill_year
+
+    def safe_format(self, file):
+        if file.extension.upper() in [".DBC", ".DBF"]:
+            m = re.match(r"^([A-Z]+)(\d{4})$", file.name.upper())
+            if not m:
+                return ("__skip__", "", "", "")
+            chars, digits = m.group(1), m.group(2)
+            group, uf = chars[:-2].upper(), chars[-2:].upper()
+            year, month = digits[:2], digits[2:]
+            return group, uf, zfill_year(year), month
+        return ()
+
+    sia_db.format = types.MethodType(safe_format, sia_db)
+    return sia_db
+
+
+def _parquet_sets_to_df(parquet_sets):
+    """Read ParquetSet(s) into a DataFrame (handles single file or directory)."""
+    import pandas as pd
+    if not isinstance(parquet_sets, list):
+        parquet_sets = [parquet_sets]
+    dfs = []
+    for ps in parquet_sets:
+        if ps is None:
+            continue
+        p = Path(str(ps))
+        if p.is_file():
+            dfs.append(pd.read_parquet(str(p)))
+        elif p.is_dir():
+            pfiles = list(p.glob("*.parquet"))
+            if pfiles:
+                dfs.append(pd.concat([pd.read_parquet(str(f)) for f in pfiles], ignore_index=True))
+    return pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
+
+
+def _download_files_safe(db, files, local_dir: str) -> list:
+    """Download files one-by-one, skipping corrupted/missing files on DATASUS FTP."""
+    parquet_sets = []
+    for f in files:
+        try:
+            result = db.download([f], local_dir=local_dir)
+            items = result if isinstance(result, list) else [result]
+            parquet_sets.extend(items)
+        except Exception as e:
+            logger.warning(f"Arquivo {f.name} ignorado: {e}")
+    return parquet_sets
+
+
+def _normalize_sia_df(df, group: str):
+    """Normalize PS group column names to match PA schema."""
+    import pandas as pd
+    df = df.copy()
+    if group == "PS":
+        df.rename(columns={k: v for k, v in _PS_RENAME.items() if k in df.columns}, inplace=True)
+        if "PA_VALAPR" not in df.columns:
+            df["PA_VALAPR"] = 0.0
+        if "PA_CMP" not in df.columns:
+            src = next((c for c in ["DT_PROCESS", "DT_ATEND"] if c in df.columns), None)
+            if src:
+                df["PA_CMP"] = df[src].astype(str).str.replace("-", "").str[:6]
+    for col in ["PA_QTDAPR", "PA_VALAPR"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col].astype(str).str.strip(), errors="coerce").fillna(0)
+    return df
+
 
 def _load_sia_sync(uf: str, year: int, municipio: str) -> dict:
     """Carrega dados SIA-SUS filtrados por município (executado em thread separada)."""
     try:
-        from pysus.online_data import SIA
+        from pysus.online_data.SIA import SIA
         import pandas as pd
 
-        df = SIA.load(group="PS", states=[uf], years=[year])
-        if df is None or df.empty:
+        sia_db = _patch_sia_format(SIA().load())
+        frames = []
+        for group in ["PS", "PA"]:
+            files = sia_db.get_files(group=group, uf=uf, year=year)
+            if not files:
+                continue
+            ps = _download_files_safe(sia_db, files, str(PYSUS_CACHE))
+            df = _parquet_sets_to_df(ps)
+            if not df.empty:
+                frames.append(_normalize_sia_df(df, group))
+
+        if not frames:
             return {"total_atendimentos": 0, "valor_pago_sigtap": 0.0, "procedimentos": []}
+
+        df = pd.concat(frames, ignore_index=True)
 
         # Filtrar TEA (CID F84)
         df_tea = df[df["PA_CIDPRI"].astype(str).str.startswith("F84")]
@@ -58,11 +151,24 @@ def _load_sia_sync(uf: str, year: int, municipio: str) -> dict:
 
 def _load_sih_sync(uf: str, year: int, municipio: str) -> dict:
     try:
-        from pysus.online_data import SIH
+        from pysus.online_data.SIH import SIH
+        import pandas as pd
 
-        df = SIH.load(states=[uf], years=[year])
-        if df is None or df.empty:
+        sih_db = SIH().load()
+        files = sih_db.get_files(group="RD", uf=uf, year=year)
+        if not files:
             return {"total_internacoes": 0, "valor_total": 0.0, "dias_internacao": 0}
+
+        ps = _download_files_safe(sih_db, files, str(PYSUS_CACHE))
+        df = _parquet_sets_to_df(ps)
+
+        if df.empty:
+            return {"total_internacoes": 0, "valor_total": 0.0, "dias_internacao": 0}
+
+        # SIH numeric columns arrive as strings with leading spaces
+        for col in ["VAL_TOT", "DIAS_PERM"]:
+            if col in df.columns and df[col].dtype == object:
+                df[col] = pd.to_numeric(df[col].astype(str).str.strip(), errors="coerce").fillna(0)
 
         df_tea = df[df["DIAG_PRINC"].astype(str).str.startswith("F84")]
         cod_6 = str(municipio)[:6]
@@ -70,8 +176,8 @@ def _load_sih_sync(uf: str, year: int, municipio: str) -> dict:
 
         return {
             "total_internacoes": len(df_mun),
-            "valor_total": float(df_mun["VAL_TOT"].fillna(0).astype(float).sum()),
-            "dias_internacao": int(df_mun["DIAS_PERM"].fillna(0).astype(float).sum()),
+            "valor_total": float(df_mun["VAL_TOT"].sum()),
+            "dias_internacao": int(df_mun["DIAS_PERM"].sum()),
         }
     except Exception as e:
         logger.warning(f"Erro ao carregar SIH-SUS: {e}")
@@ -102,11 +208,21 @@ def _estabelecimento_dict(row) -> dict:
 
 def _load_cnes_sync(uf: str, municipio: str) -> dict:
     try:
-        from pysus.online_data import CNES
+        from pysus.online_data.CNES import CNES
         import pandas as pd
 
-        df = CNES.load(group="ST", states=[uf], years=[2024])
-        if df is None or df.empty:
+        # CNES uses subdirs per group — must pass group name to load()
+        cnes_db = CNES().load("ST")
+        files = cnes_db.get_files(group="ST", uf=uf, year=2024)
+        if not files:
+            files = cnes_db.get_files(group="ST", uf=uf, year=2023)
+        if not files:
+            return {"estabelecimentos": [], "contagens": {}, "sem_dados": True}
+
+        ps = _download_files_safe(cnes_db, files, str(PYSUS_CACHE))
+        df = _parquet_sets_to_df(ps)
+
+        if df.empty:
             return {"estabelecimentos": [], "contagens": {}, "sem_dados": True}
 
         # CNES usa código de 6 dígitos (IBGE usa 7 com dígito verificador)
@@ -117,11 +233,8 @@ def _load_cnes_sync(uf: str, municipio: str) -> dict:
         if df_mun.empty:
             return {"estabelecimentos": [], "contagens": {}, "sem_dados": True}
 
-        # Normaliza TP_UNID com zero à esquerda
         df_mun = df_mun.copy()
         df_mun["TP_UNID"] = df_mun["TP_UNID"].astype(str).str.zfill(2)
-
-        # Filtra apenas tipos relevantes para TEA
         df_rel = df_mun[df_mun["TP_UNID"].isin(CNES_TIPOS.keys())]
 
         estabelecimentos = [_estabelecimento_dict(row) for _, row in df_rel.iterrows()]

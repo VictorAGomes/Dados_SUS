@@ -6,14 +6,92 @@ filtro CID F84 (Transtorno do Espectro Autista).
 """
 import asyncio
 import logging
+import re
+import types
 from functools import partial
-from typing import Optional
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.cache import pg_cache_get, pg_cache_set
+
+PYSUS_CACHE = Path("/app/data/cache")
+PYSUS_CACHE.mkdir(parents=True, exist_ok=True)
+
+
+def _patch_sia_format(sia_db):
+    """Fix pysus 0.13.0 format() crash on files with non-contiguous digits."""
+    from pysus.ftp.databases.sia import zfill_year
+
+    def safe_format(self, file):
+        if file.extension.upper() in [".DBC", ".DBF"]:
+            m = re.match(r"^([A-Z]+)(\d{4})$", file.name.upper())
+            if not m:
+                return ("__skip__", "", "", "")
+            chars, digits = m.group(1), m.group(2)
+            group, uf = chars[:-2].upper(), chars[-2:].upper()
+            year, month = digits[:2], digits[2:]
+            return group, uf, zfill_year(year), month
+        return ()
+
+    sia_db.format = types.MethodType(safe_format, sia_db)
+    return sia_db
+
+
+_PS_RENAME = {
+    "CIDPRI": "PA_CIDPRI",
+    "MUNPAC": "PA_MUNPCN",
+    "CNS_PAC": "PA_CNS_PAC",
+}
+
+
+def _parquet_sets_to_df(parquet_sets) -> pd.DataFrame:
+    if not isinstance(parquet_sets, list):
+        parquet_sets = [parquet_sets]
+    dfs = []
+    for ps in parquet_sets:
+        if ps is None:
+            continue
+        p = Path(str(ps))
+        if p.is_file():
+            dfs.append(pd.read_parquet(str(p)))
+        elif p.is_dir():
+            pfiles = list(p.glob("*.parquet"))
+            if pfiles:
+                dfs.append(pd.concat([pd.read_parquet(str(f)) for f in pfiles], ignore_index=True))
+    return pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
+
+
+def _download_files_safe(sia_db, files, local_dir: str) -> list:
+    """Download files one-by-one, skipping corrupted/missing files on DATASUS FTP."""
+    parquet_sets = []
+    for f in files:
+        try:
+            result = sia_db.download([f], local_dir=local_dir)
+            items = result if isinstance(result, list) else [result]
+            parquet_sets.extend(items)
+        except Exception as e:
+            logger.warning(f"Arquivo {f.name} ignorado: {e}")
+    return parquet_sets
+
+
+def _normalize_sia_df(df: pd.DataFrame, group: str) -> pd.DataFrame:
+    """Normalize PS group column names to match PA schema."""
+    df = df.copy()
+    if group == "PS":
+        df.rename(columns={k: v for k, v in _PS_RENAME.items() if k in df.columns}, inplace=True)
+        if "PA_VALAPR" not in df.columns:
+            df["PA_VALAPR"] = 0.0
+        if "PA_CMP" not in df.columns:
+            src = next((c for c in ["DT_PROCESS", "DT_ATEND"] if c in df.columns), None)
+            if src:
+                df["PA_CMP"] = df[src].astype(str).str.replace("-", "").str[:6]
+    for col in ["PA_QTDAPR", "PA_VALAPR"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col].astype(str).str.strip(), errors="coerce").fillna(0)
+    return df
 
 logger = logging.getLogger(__name__)
 
@@ -38,18 +116,21 @@ def _load_sia_impacto_sync(uf: str, codigo_6dig: str, anos: list) -> dict:
     PS = RAAS Psicossocial (mais específico para saúde mental)
     """
     try:
-        from pysus.online_data import SIA
+        from pysus.online_data.SIA import SIA
 
+        sia_db = _patch_sia_format(SIA().load())
         frames = []
         for group in ["PS", "PA"]:
             try:
-                df = SIA.load(group=group, states=[uf], years=anos)
-                if df is None or df.empty:
+                files = sia_db.get_files(group=group, uf=uf, year=anos)
+                if not files:
+                    continue
+                ps = _download_files_safe(sia_db, files, str(PYSUS_CACHE))
+                df = _normalize_sia_df(_parquet_sets_to_df(ps), group)
+                if df.empty:
                     continue
                 df = df[df["PA_CIDPRI"].astype(str).str.startswith("F84", na=False)]
-                # PA_MUNRES = município de residência do paciente (6 dígitos)
-                col_mun = "PA_MUNRES" if "PA_MUNRES" in df.columns else "PA_MUNPCN"
-                df_mun = df[df[col_mun].astype(str).str.strip() == codigo_6dig]
+                df_mun = df[df["PA_MUNPCN"].astype(str).str.strip() == codigo_6dig]
                 if not df_mun.empty:
                     frames.append(df_mun)
             except Exception as e:
@@ -147,13 +228,18 @@ def _load_sia_impacto_sync(uf: str, codigo_6dig: str, anos: list) -> dict:
 def _load_comparativo_estadual_sync(uf: str, ano: int) -> list:
     """Carrega atendimentos TEA de todos os municípios do estado (dado pesado)."""
     try:
-        from pysus.online_data import SIA
+        from pysus.online_data.SIA import SIA
 
+        sia_db = _patch_sia_format(SIA().load())
         frames = []
         for group in ["PS", "PA"]:
             try:
-                df = SIA.load(group=group, states=[uf], years=[ano])
-                if df is None or df.empty:
+                files = sia_db.get_files(group=group, uf=uf, year=ano)
+                if not files:
+                    continue
+                ps = _download_files_safe(sia_db, files, str(PYSUS_CACHE))
+                df = _normalize_sia_df(_parquet_sets_to_df(ps), group)
+                if df.empty:
                     continue
                 df_tea = df[df["PA_CIDPRI"].astype(str).str.startswith("F84", na=False)]
                 frames.append(df_tea)
@@ -279,7 +365,11 @@ async def get_impacto(
         "cache_hit": False,
     }
 
-    await pg_cache_set(db, cache_key, result, ttl_days=30)
+    # Shield protects the cache write even if the client disconnects mid-request
+    try:
+        await asyncio.shield(pg_cache_set(db, cache_key, result, ttl_days=30))
+    except asyncio.CancelledError:
+        pass
     return result
 
 

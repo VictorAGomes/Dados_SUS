@@ -22,28 +22,56 @@ CACHE_DIR = Path("data/cache")
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _parquet_sets_to_df(parquet_sets) -> pd.DataFrame:
+    if not isinstance(parquet_sets, list):
+        parquet_sets = [parquet_sets]
+    dfs = []
+    for ps in parquet_sets:
+        if ps is None:
+            continue
+        p = Path(str(ps))
+        if p.is_file():
+            dfs.append(pd.read_parquet(str(p)))
+        elif p.is_dir():
+            pfiles = list(p.glob("*.parquet"))
+            if pfiles:
+                dfs.append(pd.concat([pd.read_parquet(str(f)) for f in pfiles], ignore_index=True))
+    return pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
+
+
 def coletar_sih(uf: str, ano: int):
     log.info(f"Iniciando coleta SIH-SUS · UF={uf} · Ano={ano}")
     try:
-        from pysus.online_data import SIH
+        from pysus.online_data.SIH import SIH
     except ImportError:
         log.error("PySUS não instalado. Execute: pip install PySUS")
         sys.exit(1)
 
-    cache_path = CACHE_DIR / f"sih_{uf}_{ano}.parquet"
-    if cache_path.exists():
-        log.info(f"Carregando cache local: {cache_path}")
-        df = pd.read_parquet(cache_path)
-    else:
-        log.info("Baixando arquivos .dbc do DATASUS...")
-        df = SIH.load(states=[uf], years=[ano])
-        if df is None or df.empty:
-            log.warning("Nenhum dado retornado")
-            return
-        df.to_parquet(cache_path)
+    log.info("Conectando ao FTP do DATASUS...")
+    sih_db = SIH().load()
+
+    # RD = AIH Reduzida (tabela principal com DIAG_PRINC)
+    files = sih_db.get_files(group="RD", uf=uf, year=ano)
+    if not files:
+        log.warning(f"Nenhum arquivo SIH/RD encontrado para UF={uf} Ano={ano}")
+        return
+
+    log.info(f"Baixando {len(files)} arquivo(s) SIH/RD...")
+    ps = sih_db.download(files, local_dir=str(CACHE_DIR))
+    df = _parquet_sets_to_df(ps)
+
+    if df.empty:
+        log.warning("Nenhum dado retornado")
+        return
 
     df_tea = df[df["DIAG_PRINC"].astype(str).str.startswith("F84")]
     log.info(f"Internações TEA: {len(df_tea)}")
+
+    # SIH numeric columns arrive as strings with leading/trailing spaces
+    df_tea = df_tea.copy()
+    for col in ["VAL_TOT", "DIAS_PERM"]:
+        if col in df_tea.columns:
+            df_tea[col] = pd.to_numeric(df_tea[col].astype(str).str.strip(), errors="coerce").fillna(0)
 
     agrupado = (
         df_tea.groupby("MUNIC_RES")

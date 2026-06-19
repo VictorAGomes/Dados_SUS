@@ -43,27 +43,55 @@ TIPOS_TEA = {
 }
 
 
+def _parquet_sets_to_df(parquet_sets) -> pd.DataFrame:
+    if not isinstance(parquet_sets, list):
+        parquet_sets = [parquet_sets]
+    dfs = []
+    for ps in parquet_sets:
+        if ps is None:
+            continue
+        p = Path(str(ps))
+        if p.is_file():
+            dfs.append(pd.read_parquet(str(p)))
+        elif p.is_dir():
+            pfiles = list(p.glob("*.parquet"))
+            if pfiles:
+                dfs.append(pd.concat([pd.read_parquet(str(f)) for f in pfiles], ignore_index=True))
+    return pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
+
+
 def coletar_cnes(uf: str):
     log.info(f"Iniciando coleta CNES · UF={uf}")
     try:
-        from pysus.online_data import CNES
+        from pysus.online_data.CNES import CNES
     except ImportError:
         log.error("PySUS não instalado.")
         sys.exit(1)
 
-    cache_path = CACHE_DIR / f"cnes_{uf}_2024.parquet"
-    if cache_path.exists():
-        df = pd.read_parquet(cache_path)
-    else:
-        df = CNES.load(group="ST", states=[uf], years=[2024])
-        if df is None or df.empty:
-            log.warning("Nenhum dado retornado")
-            return
-        df.to_parquet(cache_path)
+    log.info("Conectando ao FTP do DATASUS (carregando grupo ST)...")
+    # CNES usa subdirectórios por grupo — load("ST") carrega apenas o grupo ST
+    cnes_db = CNES().load("ST")
+
+    # Ano mais recente disponível (2024 ou 2023 como fallback)
+    files = cnes_db.get_files(group="ST", uf=uf, year=2024)
+    if not files:
+        log.warning("Sem arquivos para 2024, tentando 2023...")
+        files = cnes_db.get_files(group="ST", uf=uf, year=2023)
+    if not files:
+        log.warning(f"Nenhum arquivo CNES/ST encontrado para UF={uf}")
+        return
+
+    log.info(f"Baixando {len(files)} arquivo(s) CNES/ST...")
+    ps = cnes_db.download(files, local_dir=str(CACHE_DIR))
+    df = _parquet_sets_to_df(ps)
+
+    if df.empty:
+        log.warning("Nenhum dado retornado")
+        return
 
     # Normaliza TP_UNID com zero à esquerda (ex: "1" → "01")
     df["TP_UNID"] = df["TP_UNID"].astype(str).str.zfill(2)
-    # Normaliza CODUFMUN para 6 dígitos (CNES já usa 6, mas garante strip)
+    # Normaliza CODUFMUN para 6 dígitos
     df["CODUFMUN"] = df["CODUFMUN"].astype(str).str.strip()
 
     conn = psycopg2.connect(DB_URL)
